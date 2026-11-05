@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homelab — Lab Proxmox (LANlab)</title>
+<style>
+  :root { --border:#1a2740; --muted:#7b8aa3;
+          --cyan:#00d4ff; --amber:#f59e0b; --violet:#a78bfa; --green:#10b981; --fuchsia:#e879f9; --red:#f87171; --slate:#94a3b8; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#080C18; color:#e2e8f0;
+         font-family:ui-monospace,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;
+         padding:40px 24px 80px; }
+  .page { max-width:1700px; margin:0 auto; }
+  h1 { font-family:'Segoe UI',system-ui,-apple-system,Roboto,sans-serif; font-size:2.2rem; font-weight:800;
+       text-align:center; letter-spacing:-1px; color:var(--cyan); }
+  .subtitle { text-align:center; color:var(--muted); font-size:.82rem; margin:10px 0 6px; letter-spacing:.5px; }
+  .subtitle b { color:#cbd5e1; font-weight:600; }
+
+  .flowrow { display:flex; gap:32px; align-items:flex-start; }
+  .legendbox, .legend-fab { position:fixed; left:18px; top:50%; transform:translateY(-50%); z-index:50;
+                            background:rgba(15,22,35,.97); box-shadow:0 10px 34px rgba(0,0,0,.55);
+                            cursor:grab; user-select:none; contain:layout paint; }
+  .legendbox { width:340px; max-height:85vh; overflow-y:auto; border:1px solid var(--border); border-radius:12px;
+               padding:14px 16px 16px; }
+  .legendbox.folded { display:none; }
+  .legend-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; cursor:grab; touch-action:none; user-select:none; }
+  .legendbox.dragging, .legend-fab.dragging { cursor:grabbing; }
+  .legend-head b { font-size:.7rem; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--slate); }
+  .legend-fold { background:none; border:1px solid var(--border); color:var(--muted); border-radius:6px;
+                 font-size:.84rem; font-weight:600; padding:3px 12px; cursor:pointer; line-height:1.5; }
+  .legend-fold:hover { color:var(--cyan); border-color:var(--cyan); }
+  .legend-fab { display:none; touch-action:none; border:1px solid var(--cyan); color:var(--cyan); border-radius:999px;
+                font-size:.8rem; font-weight:600; padding:13px 20px; }
+  .legend-fab.show { display:block; }
+  .legend { display:flex; flex-direction:column; gap:13px; font-size:.84rem; color:var(--muted); }
+  .legend span { display:inline-flex; align-items:center; gap:9px; }
+  .legend .grp { font-size:.64rem; letter-spacing:2px; text-transform:uppercase; color:#66758f; margin-top:6px; }
+  .legend .bdg { font-size:.66rem; padding:3px 8px; }
+  .legend .grp:first-child { margin-top:0; }
+  .bdg { font-size:.56rem; padding:2px 6px; border:1px solid; border-radius:3px; letter-spacing:.5px; white-space:nowrap; }
+  .wall { width:40px; height:16px; border:1px solid var(--amber); background:rgba(245,158,11,.16); border-radius:2px; display:inline-block; flex:none; }
+  .sw { width:40px; height:0; border-top:3px solid; position:relative; flex:none; }
+  .sw.dash { border-top-style:dashed; }
+  .sw::after { content:''; position:absolute; right:-3px; top:-7px; border-left:8px solid currentColor; border-top:5px solid transparent; border-bottom:5px solid transparent; }
+  .legend2 { text-align:left; font-size:.78rem; color:var(--muted); margin-top:24px; padding-top:18px; border-top:1px solid var(--border); }
+  .legend2 p { margin:0 0 12px; line-height:1.55; }
+  .legend2 p:last-child { margin-bottom:0; }
+  .tbl { flex:1; min-width:0; overflow-x:auto; contain:paint; }
+  @media (max-width:1000px) { .flowrow { flex-direction:column; } .legendbox { position:static; transform:none; max-height:none; width:auto; overflow:visible; background:none; border:none; box-shadow:none; padding:0; } }
+  .legend2 .o { color:var(--amber); } .legend2 .g { color:var(--slate); }
+
+  .map { overflow-x:auto; contain:paint; }
+  .map svg { display:block; width:100%; min-width:1150px; height:auto; }
+
+  /* texte dans le SVG */
+  .zl { font-size:12px; font-weight:700; letter-spacing:1.4px; text-anchor:middle; }
+  .nt { font-size:13px; font-weight:700; }
+  .nl { font-size:11px; fill:#8a99b3; }
+  .nl.big { font-size:12px; }
+  .nl.open { fill:var(--amber); }
+  .nl.note { fill:#66758f; }
+  .nl.warn { fill:var(--amber); }
+  .ico { font-size:22px; text-anchor:middle; }
+  .pl { font-size:12px; font-weight:600; text-anchor:middle; }
+  .bd { font-size:9px; font-weight:700; letter-spacing:.5px; text-anchor:middle; }
+  .nbg { fill:#080C18; }
+  .nr { fill-opacity:.08; stroke-opacity:.55; stroke-width:1.4; }
+  .op55 { stroke-opacity:.55; } .op7 { stroke-opacity:.7; } .op8 { stroke-opacity:.8; }
+  .edge { fill:none; stroke-opacity:.9; } .e22 { stroke-width:2.2; } .dz5 { stroke-dasharray:7 5; } .dz6 { stroke-dasharray:7 6; }
+
+  /* tableaux */
+  .table-wrap { margin:64px auto 0; max-width:1500px; content-visibility:auto; contain-intrinsic-size:auto 600px; }
+  .table-wrap.m56 { margin-top:56px; }
+  .section-title { font-family:'Segoe UI',system-ui,sans-serif; font-size:1rem; font-weight:700; color:var(--cyan); margin-bottom:24px; text-align:center; letter-spacing:1px; }
+  table { width:100%; border-collapse:collapse; font-size:.72rem; min-width:700px; }
+  th { background:#0f1623; color:var(--muted); text-align:left; padding:12px 16px; font-weight:600; letter-spacing:1px;
+       text-transform:uppercase; font-size:.62rem; border-bottom:1px solid var(--border); }
+  td { padding:12px 16px; border-bottom:1px solid rgba(26,39,64,.6); vertical-align:middle; }
+  tr:hover td { background:rgba(255,255,255,.02); }
+  .chip { display:inline-block; padding:2px 9px; border-radius:4px; font-size:.64rem; font-weight:600; margin:2px; }
+  .cp { background:rgba(0,212,255,.12); color:var(--cyan); }  .cn { background:rgba(167,139,250,.12); color:var(--violet); }
+  .ch { background:rgba(248,113,113,.12); color:var(--red); } .cg { background:rgba(16,185,129,.12); color:var(--green); }
+  .cy { background:rgba(245,158,11,.12); color:var(--amber); } .cm { background:rgba(100,116,139,.14); color:var(--slate); }
+  .cf { background:rgba(232,121,249,.12); color:var(--fuchsia); }
+
+  /* points d'attention */
+  .notes { margin:64px auto 0; max-width:1500px; display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }
+  .note-card { border:1px solid var(--border); border-left:4px solid var(--amber); border-radius:8px; padding:16px 18px;
+               background:rgba(15,22,35,.6); font-size:.8rem; color:#aeb9cc; line-height:1.6; }
+  .note-card b { display:block; margin-bottom:6px; color:#e2e8f0; font-size:.84rem; }
+  .note-card.warn { border-left-color:var(--red); }
+  .note-card.ok { border-left-color:var(--green); }
+  .note-card.info { border-left-color:var(--cyan); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Homelab — Simulation Proxmox</h1>
+  <p class="subtitle">VNet <b>LANlab</b> (SDN zones1) · <b>10.10.1.0/24</b> · GW <b>10.10.1.254</b> · SNAT — VM Debian <b>.1</b> · TrueNAS <b>.2</b> · Windows 10 <b>.3</b> · DHCP SDN <b>.225–.253</b></p>
+
+  <div class="map"><svg viewBox="0 0 1740 1120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Carte des flux entre les services du lab Proxmox"><defs><marker id="a-cyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#00d4ff"/></marker><marker id="a-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/></marker><marker id="a-violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a78bfa"/></marker><marker id="a-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#10b981"/></marker><marker id="a-fuchsia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e879f9"/></marker><marker id="a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f87171"/></marker><marker id="a-pink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f472b6"/></marker><marker id="a-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+
+  <!-- zones -->
+  <rect x="180" y="30" width="1550" height="1060" rx="6" fill="#f97316" fill-opacity="0.02" stroke="#f97316" stroke-opacity="0.38" stroke-width="1.5" />
+  <rect x="198" y="18" width="420" height="24" rx="4" class="nbg op55" stroke="#f97316"/><text x="408" y="34" class="zl" fill="#f97316">🖥️ HÔTE PROXMOX VE · ISOLÉ DU LAN PHYSIQUE</text>
+  <rect x="200" y="70" width="1510" height="1000" rx="6" fill="#94a3b8" fill-opacity="0.02" stroke="#94a3b8" stroke-opacity="0.4" class="dz6" stroke-width="1.5"/>
+  <rect x="218" y="58" width="600" height="24" rx="4" class="nbg op55" stroke="#94a3b8"/><text x="518" y="74" class="zl" fill="#94a3b8">🧩 SDN zones1 · VNET « LANLAB » · 10.10.1.0/24 · GW 10.10.1.254 · SNAT</text>
+  <text x="1710" y="52" text-anchor="end" class="nl warn big">DHCP SDN : 10.10.1.225 – 10.10.1.253 (adresses dynamiques)</text>
+
+  <rect x="270" y="100" width="1060" height="730" rx="6" fill="#00d4ff" fill-opacity="0.02" stroke="#00d4ff" stroke-opacity="0.38" stroke-width="1.5"/>
+  <rect x="288" y="88" width="300" height="24" rx="4" class="nbg op55" stroke="#00d4ff"/><text x="438" y="104" class="zl" fill="#00d4ff">🟦 VM DEBIAN · DOCKER · 10.10.1.1</text>
+  <rect x="290" y="140" width="670" height="450" rx="6" fill="#00d4ff" fill-opacity="0.03" stroke="#00d4ff" stroke-opacity="0.38" class="dz6" stroke-width="1.5"/>
+  <rect x="308" y="128" width="147.6" height="24" rx="4" class="nbg op55" stroke="#00d4ff"/><text x="381.8" y="144" class="zl" fill="#00d4ff">Réseau « proxy »</text>
+  <rect x="990" y="140" width="250" height="310" rx="6" fill="#a78bfa" fill-opacity="0.03" stroke="#a78bfa" stroke-opacity="0.38" class="dz6" stroke-width="1.5"/>
+  <rect x="1008" y="128" width="147.6" height="24" rx="4" class="nbg op55" stroke="#a78bfa"/><text x="1081.8" y="144" class="zl" fill="#a78bfa">Réseau « DBSQL »</text>
+  <rect x="990" y="470" width="250" height="175" rx="6" fill="#10b981" fill-opacity="0.03" stroke="#10b981" stroke-opacity="0.38" class="dz6" stroke-width="1.5"/>
+  <rect x="1008" y="458" width="110" height="24" rx="4" class="nbg op55" stroke="#10b981"/><text x="1063" y="474" class="zl" fill="#10b981">Montage NFS</text>
+  <rect x="290" y="660" width="950" height="150" rx="6" fill="#f59e0b" fill-opacity="0.03" stroke="#f59e0b" stroke-opacity="0.38" class="dz6" stroke-width="1.5"/>
+  <rect x="308" y="648" width="330" height="24" rx="4" class="nbg op55" stroke="#f59e0b"/><text x="473" y="664" class="zl" fill="#f59e0b">Accès local · LANlab + VPN seulement</text>
+  <rect x="1470" y="100" width="250" height="730" rx="6" fill="#10b981" fill-opacity="0.025" stroke="#10b981" stroke-opacity="0.38" stroke-width="1.5"/>
+  <rect x="1488" y="88" width="250" height="24" rx="4" class="nbg op55" stroke="#10b981"/><text x="1613" y="104" class="zl" fill="#10b981">🟢 VM TRUENAS SCALE · 10.10.1.2</text>
+
+  <!-- barres passerelle + pare-feu -->
+  <rect x="204" y="250" width="22" height="390" rx="3" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="1.4"/>
+  <text transform="translate(215,445) rotate(-90)" class="pl" fill="#f59e0b" style="font-size:10px;letter-spacing:.5px">🧭 PASSERELLE · 10.10.1.254 · SNAT</text>
+  <rect x="244" y="250" width="22" height="390" rx="3" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="1.4"/>
+  <text transform="translate(255,445) rotate(-90)" class="pl" fill="#f59e0b" style="font-size:10px;letter-spacing:.5px">🧱 PARE-FEU · 80 · 443 · 51820/UDP</text>
+
+  <!-- flux -->
+  <path d="M120,387 L202,387" stroke="#94a3b8" class="edge e22" marker-end="url(#a-slate)"/>
+  <path d="M226,300 L315,232" stroke="#00d4ff" class="edge e22" marker-end="url(#a-cyan)"/>
+  <path d="M226,440 L315,395" stroke="#f59e0b" class="edge e22 dz5" marker-end="url(#a-amber)"/>
+  <path d="M530,225 L745,195" stroke="#00d4ff" class="edge e22" marker-end="url(#a-cyan)"/>
+  <path d="M530,250 L745,295" stroke="#00d4ff" class="edge e22" marker-end="url(#a-cyan)"/>
+  <path d="M530,272 L745,398" stroke="#00d4ff" class="edge e22" marker-end="url(#a-cyan)"/>
+  <path d="M525,395 L745,505" stroke="#f59e0b" class="edge e22 dz5" marker-end="url(#a-amber)"/>
+  <path d="M930,200 L938,200 L938,295 L932,295" stroke="#e879f9" stroke-width="2" class="edge dz5" marker-end="url(#a-fuchsia)"/>
+  <path d="M930,212 L944,212 L944,400 L932,400" stroke="#e879f9" stroke-width="2" class="edge dz5" marker-end="url(#a-fuchsia)"/>
+  <path d="M930,224 L950,224 L950,505 L932,505" stroke="#e879f9" stroke-width="2" class="edge dz5" marker-end="url(#a-fuchsia)"/>
+  <path d="M745,160 L272,160 L272,730 L313,730" stroke="#e879f9" stroke-width="2" class="edge dz5" marker-end="url(#a-fuchsia)"/>
+  <path d="M745,167 L303,167 L303,230 L313,230" stroke="#e879f9" stroke-width="2" class="edge dz5" marker-end="url(#a-fuchsia)"/>
+  <path d="M745,174 L296,174 L296,380 L313,380" stroke="#e879f9" stroke-width="2" class="edge dz5" marker-end="url(#a-fuchsia)"/>
+  <path d="M930,238 L1008,195" stroke="#a78bfa" class="edge e22" marker-end="url(#a-violet)"/>
+  <path d="M930,300 L1008,230" stroke="#a78bfa" class="edge e22" marker-end="url(#a-violet)"/>
+  <path d="M930,315 L1008,345" stroke="#a78bfa" class="edge e22" marker-end="url(#a-violet)"/>
+  <path d="M930,335 L1008,505" stroke="#10b981" class="edge e22" marker-end="url(#a-green)"/>
+  <path d="M930,410 L1008,578" stroke="#f472b6" class="edge e22" marker-end="url(#a-pink)"/>
+  <path d="M1220,240 L1256,240 L1256,612 L1222,612" stroke="#a78bfa" class="edge e22 dz5" marker-end="url(#a-violet)"/>
+  <path d="M1220,510 L1488,400" stroke="#10b981" class="edge e22" marker-end="url(#a-green)" marker-start="url(#a-green)"/>
+  <path d="M1220,608 L1488,612" stroke="#f472b6" class="edge e22" marker-end="url(#a-pink)" marker-start="url(#a-pink)"/>
+  <path d="M1570,240 L1570,268" stroke="#10b981" class="edge e22" marker-end="url(#a-green)"/>
+  <path d="M1570,532 L1570,556" stroke="#94a3b8" class="edge e22 dz5" marker-end="url(#a-slate)"/>
+  <path d="M670,870 L670,710 L607,710" stroke="#f87171" class="edge e22" marker-end="url(#a-red)"/>
+  <path d="M780,870 L840,870 L840,568" stroke="#00d4ff" class="edge e22" marker-end="url(#a-cyan)"/>
+  <path d="M660,870 L660,300 L430,300 L430,277" stroke="#00d4ff" class="edge e22" marker-end="url(#a-cyan)"/>
+  <path d="M505,680 L505,600 L560,600 L560,300 L500,300 L500,277" stroke="#f87171" class="edge e22 dz5" marker-end="url(#a-red)"/>
+  <path d="M420,425 L420,677" stroke="#f87171" class="edge e22" marker-end="url(#a-red)"/>
+  <path d="M315,730 L157,730" stroke="#f87171" class="edge e22" marker-end="url(#a-red)"/>
+  <path d="M830,925 L1570,925 L1570,832" stroke="#94a3b8" class="edge e22" marker-end="url(#a-slate)"/>
+
+  <!-- noeuds -->
+  <g class="node"><rect x="5" y="340" width="115" height="95" rx="5" fill="#94a3b8" class="nr" stroke="#94a3b8"/><text x="27" y="393" class="ico">🌐</text><text x="49" y="364" class="nt" fill="#94a3b8">Internet</text><text x="49" y="383" class="nl note">WAN simulé</text><text x="49" y="400" class="nl note">via SNAT</text></g>
+  <g class="node"><rect x="5" y="690" width="150" height="110" rx="5" fill="#94a3b8" class="nr" stroke="#94a3b8"/><text x="27" y="743" class="ico">🌍</text><text x="49" y="714" class="nt" fill="#94a3b8">DNS publics</text><text x="49" y="733" class="nl note">Cloudflare…</text><text x="49" y="750" class="nl note">via SNAT</text></g>
+  <g class="node"><rect x="315" y="185" width="215" height="90" rx="5" fill="#00d4ff" class="nr" stroke="#00d4ff"/><text x="337" y="238" class="ico">🔀</text><text x="359" y="209" class="nt" fill="#00d4ff">Nginx Proxy Manager</text><text x="359" y="228" class="nl open">exposés : 80 · 443</text><text x="359" y="245" class="nl">admin :81 → LAN + VPN</text><text x="359" y="262" class="nl note">CrowdSec · HTTPS forcé</text><rect x="431.2" y="176" width="90.8" height="18" rx="3" class="nbg op7" stroke="#00d4ff"/><text x="476.6" y="189" class="bd" fill="#00d4ff">ENTRÉE SITES</text></g>
+  <g class="node"><rect x="315" y="335" width="210" height="90" rx="5" fill="#f59e0b" class="nr" stroke="#f59e0b"/><text x="337" y="388" class="ico">🔒</text><text x="359" y="359" class="nt" fill="#f59e0b">wg-easy</text><text x="359" y="378" class="nl open">exposé : 51820/UDP</text><text x="359" y="395" class="nl">interface 51821 → VPN</text><rect x="439" y="326" width="78" height="18" rx="3" class="nbg op7" stroke="#f59e0b"/><text x="478" y="339" class="bd" fill="#f59e0b">ENTRÉE VPN</text></g>
+  <g class="node"><rect x="745" y="155" width="185" height="95" rx="5" fill="#e879f9" class="nr" stroke="#e879f9"/><text x="772" y="208" class="ico">🔑</text><text x="794" y="179" class="nt" fill="#e879f9">Authentik</text><text x="794" y="198" class="nl">interne : 9000/9443</text><text x="794" y="215" class="nl open">MFA obligatoire</text><text x="794" y="232" class="nl">/if/admin : LAN+VPN</text><rect x="810.6" y="146" width="116.4" height="18" rx="3" class="nbg op7" stroke="#10b981"/><text x="868.8" y="159" class="bd" fill="#10b981">PUBLIC · SSO+MFA</text></g>
+  <g class="node"><rect x="745" y="265" width="185" height="80" rx="5" fill="#10b981" class="nr" stroke="#10b981"/><text x="772" y="313" class="ico">☁️</text><text x="794" y="289" class="nt" fill="#10b981">Nextcloud</text><text x="794" y="308" class="nl">interne : 80</text><text x="794" y="325" class="nl note">cloud personnel</text><rect x="874.6" y="256" width="52.4" height="18" rx="3" class="nbg op7" stroke="#10b981"/><text x="900.8" y="269" class="bd" fill="#10b981">PUBLIC</text></g>
+  <g class="node"><rect x="745" y="370" width="185" height="80" rx="5" fill="#f472b6" class="nr" stroke="#f472b6"/><text x="772" y="418" class="ico">📝</text><text x="794" y="394" class="nt" fill="#f472b6">SiYuan</text><text x="794" y="413" class="nl">interne : 6806</text><text x="794" y="430" class="nl note">notes</text><rect x="874.6" y="361" width="52.4" height="18" rx="3" class="nbg op7" stroke="#10b981"/><text x="900.8" y="374" class="bd" fill="#10b981">PUBLIC</text></g>
+  <g class="node"><rect x="745" y="470" width="185" height="95" rx="5" fill="#38bdf8" class="nr" stroke="#38bdf8"/><text x="772" y="523" class="ico">🐳</text><text x="794" y="494" class="nt" fill="#38bdf8">Portainer</text><text x="794" y="513" class="nl">9443 → LAN + VPN</text><text x="794" y="530" class="nl note">gestion (= root)</text><text x="794" y="547" class="nl note">hors NPM</text><rect x="804.2" y="461" width="122.8" height="18" rx="3" class="nbg op7" stroke="#f59e0b"/><text x="865.6" y="474" class="bd" fill="#f59e0b">ADMIN · LAN + VPN</text></g>
+  <g class="node"><rect x="1010" y="165" width="210" height="115" rx="5" fill="#a78bfa" class="nr" stroke="#a78bfa"/><text x="1032" y="213" class="ico">🗄️</text><text x="1054" y="189" class="nt" fill="#a78bfa">PostgreSQL</text><text x="1054" y="208" class="nl">interne : 5432</text><text x="1054" y="225" class="nl note">2 bases, 2 comptes :</text><text x="1054" y="242" class="nl note">nextcloud, authentik</text></g>
+  <g class="node"><rect x="1010" y="310" width="210" height="90" rx="5" fill="#94a3b8" class="nr" stroke="#94a3b8"/><text x="1032" y="363" class="ico">⚡</text><text x="1054" y="334" class="nt" fill="#94a3b8">Redis</text><text x="1054" y="353" class="nl">interne : 6379</text><text x="1054" y="370" class="nl note">cache · mot de passe</text></g>
+  <g class="node"><rect x="1010" y="490" width="210" height="70" rx="5" fill="#10b981" class="nr" stroke="#10b981"/><text x="1032" y="535" class="ico">📁</text><text x="1054" y="512" class="nt" fill="#10b981">Données Nextcloud</text><text x="1054" y="530" class="nl">/var/www/html/data</text><text x="1054" y="546" class="nl note">monté depuis /mnt/nas/</text></g>
+  <g class="node"><rect x="1010" y="570" width="210" height="70" rx="5" fill="#f472b6" class="nr" stroke="#f472b6"/><text x="1032" y="615" class="ico">💾</text><text x="1054" y="592" class="nt" fill="#f472b6">Sauvegardes</text><text x="1054" y="610" class="nl">/mnt/nas/backups</text><text x="1054" y="626" class="nl note">SiYuan + dumps SQL</text></g>
+  <g class="node"><rect x="315" y="680" width="290" height="100" rx="5" fill="#f87171" class="nr" stroke="#f87171"/><text x="337" y="733" class="ico">🛡️</text><text x="359" y="704" class="nt" fill="#f87171">AdGuard Home</text><text x="359" y="723" class="nl open">exposés : 53 (DNS) · 67/UDP (DHCP)</text><text x="359" y="740" class="nl">interface web : 3000 → LAN + VPN</text><text x="359" y="757" class="nl note">réseau « host » · pile réseau de la VM</text><rect x="519" y="671" width="78" height="18" rx="3" class="nbg op7" stroke="#f87171"/><text x="558" y="684" class="bd" fill="#f87171">DNS + DHCP</text></g>
+  <g class="node"><rect x="620" y="870" width="210" height="110" rx="5" fill="#94a3b8" class="nr" stroke="#94a3b8"/><text x="642" y="923" class="ico">🪟</text><text x="664" y="894" class="nt" fill="#94a3b8">VM Windows 10</text><text x="664" y="913" class="nl">10.10.1.3 — IP fixe</text><text x="664" y="930" class="nl note">client de test (LAN simulé)</text><text x="664" y="947" class="nl note">navigateur · SSO · admin</text><rect x="742" y="861" width="78" height="18" rx="3" class="nbg op7" stroke="#94a3b8"/><text x="781" y="874" class="bd" fill="#94a3b8">CLIENT TEST</text></g>
+  <g class="node"><rect x="1490" y="140" width="210" height="100" rx="5" fill="#10b981" class="nr" stroke="#10b981"/><text x="1512" y="193" class="ico">🖥️</text><text x="1534" y="164" class="nt" fill="#10b981">TrueNAS Scale</text><text x="1534" y="183" class="nl open">export NFS : 2049</text><text x="1534" y="200" class="nl">IP Debian seule</text><text x="1534" y="217" class="nl">UI 443 : LAN</text></g>
+  <g class="node"><rect x="1490" y="270" width="210" height="260" rx="5" fill="#10b981" fill-opacity="0.05" stroke="#10b981" stroke-opacity="0.45"/><text x="1506" y="298" class="nt" fill="#10b981">📦 pool_DATA</text><text x="1506" y="318" class="nl note">datasets NFS</text></g>
+  <g class="node"><rect x="1506" y="330" width="178" height="52" rx="5" fill="#10b981" fill-opacity="0.08" stroke="#10b981" stroke-opacity="0.45"/><text x="1524" y="362" class="ico">📸</text><text x="1546" y="361" class="nt" fill="#10b981">Photos</text></g>
+  <g class="node"><rect x="1506" y="396" width="178" height="52" rx="5" fill="#10b981" fill-opacity="0.08" stroke="#10b981" stroke-opacity="0.45"/><text x="1524" y="428" class="ico">🎬</text><text x="1546" y="427" class="nt" fill="#10b981">Vidéos</text></g>
+  <g class="node"><rect x="1506" y="462" width="178" height="52" rx="5" fill="#10b981" fill-opacity="0.08" stroke="#10b981" stroke-opacity="0.45"/><text x="1524" y="494" class="ico">📄</text><text x="1546" y="493" class="nt" fill="#10b981">Documents</text></g>
+  <g class="node"><rect x="1490" y="560" width="210" height="130" rx="5" fill="#94a3b8" fill-opacity="0.05" stroke="#94a3b8" stroke-opacity="0.45"/><text x="1506" y="588" class="nt" fill="#94a3b8">💾 pool_BACK_UP</text><text x="1506" y="610" class="nl note">sauvegardes (dumps)</text><text x="1506" y="628" class="nl note">snapshots</text><text x="1506" y="646" class="nl note">réplication TrueNAS</text></g>
+
+  <!-- notes bas de carte -->
+  <text x="315" y="1005" class="nl warn big">⚠ Deux serveurs DHCP possibles sur LANlab : la plage SDN Proxmox (10.10.1.225–.253) et AdGuard Home — n'activer qu'un seul.</text>
+  <text x="315" y="1027" class="nl big">En lab, « Internet » est simulé par SNAT depuis l'hôte Proxmox : aucun service n'est réellement exposé au réseau physique.</text>
+  <text x="315" y="1049" class="nl big">La VM Windows 10 joue le rôle du LAN : tests navigateur, SSO/MFA, DNS/DHCP et accès admin directs.</text>
+
+  <!-- étiquettes de flux -->
+  <rect x="132" y="373" width="54" height="22" rx="4" class="nbg op8" stroke="#94a3b8"/><text x="159" y="388" class="pl" fill="#94a3b8">SNAT</text>
+  <rect x="228" y="262" width="104.4" height="22" rx="4" class="nbg op8" stroke="#00d4ff"/><text x="280" y="277" class="pl" fill="#00d4ff">HTTPS 80/443</text>
+  <rect x="228" y="410" width="111.6" height="22" rx="4" class="nbg op8" stroke="#f59e0b"/><text x="283.8" y="425" class="pl" fill="#f59e0b">VPN 51820/UDP</text>
+  <rect x="560" y="210" width="104.4" height="22" rx="4" class="nbg op8" stroke="#00d4ff"/><text x="612.2" y="225" class="pl" fill="#00d4ff">auth → :9000</text>
+  <rect x="570" y="254" width="97.2" height="22" rx="4" class="nbg op8" stroke="#00d4ff"/><text x="618.6" y="269" class="pl" fill="#00d4ff">cloud → :80</text>
+  <rect x="585" y="312" width="111.6" height="22" rx="4" class="nbg op8" stroke="#00d4ff"/><text x="640.8" y="327" class="pl" fill="#00d4ff">notes → :6806</text>
+  <rect x="540" y="455" width="147.6" height="22" rx="4" class="nbg op8" stroke="#f59e0b"/><text x="613.8" y="470" class="pl" fill="#f59e0b">VPN → apps + admin</text>
+  <rect x="946" y="126" width="39.6" height="22" rx="4" class="nbg op8" stroke="#e879f9"/><text x="965.8" y="141" class="pl" fill="#e879f9">SSO</text>
+  <rect x="507" y="156" width="39.6" height="22" rx="4" class="nbg op8" stroke="#e879f9"/><text x="526.8" y="171" class="pl" fill="#e879f9">SSO</text>
+  <rect x="966" y="206" width="54" height="22" rx="4" class="nbg op8" stroke="#a78bfa"/><text x="993" y="221" class="pl" fill="#a78bfa">:5432</text>
+  <rect x="984" y="244" width="54" height="22" rx="4" class="nbg op8" stroke="#a78bfa"/><text x="1011" y="259" class="pl" fill="#a78bfa">:5432</text>
+  <rect x="954" y="326" width="54" height="22" rx="4" class="nbg op8" stroke="#a78bfa"/><text x="981" y="341" class="pl" fill="#a78bfa">:6379</text>
+  <rect x="955" y="400" width="75.6" height="22" rx="4" class="nbg op8" stroke="#10b981"/><text x="992.8" y="415" class="pl" fill="#10b981">fichiers</text>
+  <rect x="955" y="470" width="61.2" height="22" rx="4" class="nbg op8" stroke="#f472b6"/><text x="985.6" y="485" class="pl" fill="#f472b6">backup</text>
+  <rect x="1262" y="319" width="82.8" height="22" rx="4" class="nbg op8" stroke="#a78bfa"/><text x="1303.4" y="334" class="pl" fill="#a78bfa">dumps SQL</text>
+  <rect x="1300" y="462" width="82.8" height="22" rx="4" class="nbg op8" stroke="#10b981"/><text x="1341.4" y="477" class="pl" fill="#10b981">NFS :2049</text>
+  <rect x="1300" y="597" width="82.8" height="22" rx="4" class="nbg op8" stroke="#f472b6"/><text x="1341.4" y="612" class="pl" fill="#f472b6">NFS :2049</text>
+  <rect x="1534" y="242" width="75.6" height="22" rx="4" class="nbg op8" stroke="#10b981"/><text x="1571.8" y="257" class="pl" fill="#10b981">datasets</text>
+  <rect x="1534" y="534" width="83" height="22" rx="4" class="nbg op8" stroke="#94a3b8"/><text x="1575.5" y="549" class="pl" fill="#94a3b8">snapshots</text>
+  <rect x="640" y="780" width="68.4" height="22" rx="4" class="nbg op8" stroke="#f87171"/><text x="674.2" y="795" class="pl" fill="#f87171">DNS :53</text>
+  <rect x="628" y="812" width="104.4" height="22" rx="4" class="nbg op8" stroke="#f87171"/><text x="680.2" y="827" class="pl" fill="#f87171">DHCP :67/UDP</text>
+  <rect x="848" y="700" width="54" height="22" rx="4" class="nbg op8" stroke="#00d4ff"/><text x="875" y="715" class="pl" fill="#00d4ff">:9443</text>
+  <rect x="480" y="838" width="170" height="22" rx="4" class="nbg op8" stroke="#00d4ff"/><text x="565" y="853" class="pl" fill="#00d4ff">sites *.mondomaine.fr</text>
+  <rect x="465" y="549" width="190" height="22" rx="4" class="nbg op8" stroke="#f87171"/><text x="560" y="564" class="pl" fill="#f87171">*.mondomaine.fr → 10.10.1.1</text>
+  <rect x="367" y="579" width="126" height="22" rx="4" class="nbg op8" stroke="#f87171"/><text x="430" y="594" class="pl" fill="#f87171">DNS clients VPN</text>
+  <rect x="173" y="719" width="118.8" height="22" rx="4" class="nbg op8" stroke="#f87171"/><text x="232.4" y="734" class="pl" fill="#f87171">:53 / DoT :853</text>
+  <rect x="1150" y="914" width="75.6" height="22" rx="4" class="nbg op8" stroke="#94a3b8"/><text x="1187.8" y="929" class="pl" fill="#94a3b8">UI :443</text>
+  </svg></div>
+
+  <div class="table-wrap">
+    <div class="section-title">VMs du lab — VNet LANlab (zones1)</div>
+    <table>
+      <thead><tr><th>VM</th><th>OS · rôle</th><th>IP fixe</th><th>Réseau</th><th>Exposition</th></tr></thead>
+      <tbody>
+        <tr><td>🟦 VM Debian</td><td>Debian · Docker (tous les services)</td><td><span class="chip cp">10.10.1.1</span></td><td><span class="chip cm">LANlab</span></td><td><span class="chip cy">80 · 443 · 51820/UDP</span> <span class="chip cm">via SNAT simulé</span></td></tr>
+        <tr><td>🟢 VM TrueNAS</td><td>TrueNAS Scale · stockage NFS + sauvegardes</td><td><span class="chip cg">10.10.1.2</span></td><td><span class="chip cm">LANlab</span></td><td><span class="chip cg">NFS 2049 · UI 443</span> <span class="chip cm">LANlab seul</span></td></tr>
+        <tr><td>🪟 VM Windows 10</td><td>Client de test — simulate le LAN</td><td><span class="chip cm">10.10.1.3</span></td><td><span class="chip cm">LANlab</span></td><td><span class="chip cm">aucune</span></td></tr>
+        <tr><td>🧭 Passerelle SDN</td><td>zones1 · SNAT vers « Internet » simulé</td><td><span class="chip cy">10.10.1.254</span></td><td><span class="chip cm">zones1</span></td><td><span class="chip cm">DHCP dynamique : .225–.253</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-wrap m56">
+    <div class="section-title">Services</div>
+    <table>
+      <thead><tr><th>Service</th><th>Machine</th><th>Réseau</th><th>Ports exposés</th><th>Accès</th><th>Rôle</th></tr></thead>
+      <tbody>
+        <tr><td>🔀 Nginx Proxy Manager</td><td>VM Debian .1</td><td><span class="chip cp">proxy</span></td><td><span class="chip cy">80</span><span class="chip cy">443</span><span class="chip cm">81</span></td><td><span class="chip cg">Public 80/443</span><span class="chip cy">admin : LANlab + VPN</span></td><td>Reverse proxy + SSL</td></tr>
+        <tr><td>🔒 wg-easy</td><td>VM Debian .1</td><td><span class="chip cp">proxy</span></td><td><span class="chip cy">51820/UDP</span><span class="chip cm">51821</span></td><td><span class="chip cy">VPN · interface en LANlab</span></td><td>VPN WireGuard</td></tr>
+        <tr><td>☁️ Nextcloud</td><td>VM Debian .1</td><td><span class="chip cp">proxy</span><span class="chip cn">DBSQL</span></td><td><span class="chip cm">80</span></td><td><span class="chip cg">Public</span></td><td>Cloud personnel</td></tr>
+        <tr><td>🔑 Authentik</td><td>VM Debian .1</td><td><span class="chip cp">proxy</span><span class="chip cn">DBSQL</span></td><td><span class="chip cm">9000</span><span class="chip cm">9443</span></td><td><span class="chip cg">Public</span><span class="chip cy">/if/admin : LANlab + VPN</span></td><td>SSO + MFA pour toutes les interfaces</td></tr>
+        <tr><td>📝 SiYuan</td><td>VM Debian .1</td><td><span class="chip cp">proxy</span></td><td><span class="chip cm">6806</span></td><td><span class="chip cg">Public</span></td><td>Notes · sauvegardées sur TrueNAS</td></tr>
+        <tr><td>🐳 Portainer</td><td>VM Debian .1</td><td><span class="chip cm">défaut</span></td><td><span class="chip cy">9443</span></td><td><span class="chip cy">LANlab + VPN</span></td><td>Gestion Docker (accès équivalent à root), jamais via NPM</td></tr>
+        <tr><td>🗄️ PostgreSQL</td><td>VM Debian .1</td><td><span class="chip cn">DBSQL</span></td><td><span class="chip cm">5432</span></td><td><span class="chip cm">Interne</span></td><td>1 conteneur, 2 bases, 2 comptes distincts</td></tr>
+        <tr><td>⚡ Redis</td><td>VM Debian .1</td><td><span class="chip cn">DBSQL</span></td><td><span class="chip cm">6379</span></td><td><span class="chip cm">Interne</span></td><td>Cache Nextcloud (mot de passe)</td></tr>
+        <tr><td>🛡️ AdGuard Home</td><td>VM Debian .1</td><td><span class="chip ch">host</span></td><td><span class="chip cy">53</span><span class="chip cy">67/UDP</span><span class="chip cm">3000</span></td><td><span class="chip cy">LANlab + VPN</span></td><td>DNS + DHCP</td></tr>
+        <tr><td>🖥️ TrueNAS Scale</td><td>VM TrueNAS .2</td><td><span class="chip cg">NFS</span></td><td><span class="chip cg">2049</span><span class="chip cg">443 UI</span></td><td><span class="chip cy">LANlab</span></td><td>Serveur de fichiers (export NFS limité à l'IP de la VM Debian)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-wrap m56">
+    <div class="section-title">Qui parle à qui</div>
+    <div class="flowrow">
+    <div class="tbl"><table>
+      <thead><tr><th>De</th><th>Vers</th><th>Port</th><th>Réseau</th><th>Pourquoi</th></tr></thead>
+      <tbody>
+        <tr><td>🌐 Internet (simulé)</td><td>🔀 NPM</td><td><span class="chip cy">80</span><span class="chip cy">443</span></td><td><span class="chip cm">SNAT → GW .254 → pare-feu</span></td><td>Sites publics en HTTPS (Nextcloud, SiYuan, Authentik)</td></tr>
+        <tr><td>🌐 Internet (simulé)</td><td>🔒 wg-easy</td><td><span class="chip cy">51820/UDP</span></td><td><span class="chip cm">SNAT → GW → pare-feu</span></td><td>Tunnel VPN WireGuard</td></tr>
+        <tr><td>🔀 NPM</td><td>☁️ Nextcloud</td><td><span class="chip cm">80</span></td><td><span class="chip cp">proxy</span></td><td>Redirige nextcloud.mondomaine.fr</td></tr>
+        <tr><td>🔀 NPM</td><td>🔑 Authentik</td><td><span class="chip cm">9000</span> <span class="chip cm">9443</span></td><td><span class="chip cp">proxy</span></td><td>Redirige auth.mondomaine.fr (le chemin /if/admin est réservé au LANlab + VPN)</td></tr>
+        <tr><td>🔀 NPM</td><td>📝 SiYuan</td><td><span class="chip cm">6806</span></td><td><span class="chip cp">proxy</span></td><td>Redirige siyuan.mondomaine.fr</td></tr>
+        <tr><td>🔒 Clients VPN</td><td>Apps publiques (en privé)</td><td><span class="chip cy">51820/UDP</span></td><td><span class="chip cp">proxy</span></td><td>Accès aux apps sans passer par Internet</td></tr>
+        <tr><td>🪟 VM Windows 10 · 🔒 clients VPN</td><td>🐳 Portainer</td><td><span class="chip cy">9443</span></td><td><span class="chip cm">LANlab + VPN</span></td><td>Accès direct par 10.10.1.1:9443, sans NPM ni sous-domaine</td></tr>
+        <tr><td>🔑 Authentik</td><td>☁️ Nextcloud · 📝 SiYuan · 🐳 Portainer</td><td><span class="chip cf">SSO</span></td><td><span class="chip cp">proxy</span></td><td>Une seule connexion (+ MFA) pour les apps</td></tr>
+        <tr><td>🔑 Authentik</td><td>🔀 NPM · 🔒 wg-easy · 🛡️ AdGuard Home</td><td><span class="chip cf">SSO</span></td><td><span class="chip cp">proxy</span> <span class="chip ch">host</span></td><td>Protège aussi les interfaces d'administration</td></tr>
+        <tr><td>🔑 Authentik</td><td>🗄️ PostgreSQL</td><td><span class="chip cm">5432</span></td><td><span class="chip cn">DBSQL</span></td><td>Base « authentik » (compte dédié)</td></tr>
+        <tr><td>☁️ Nextcloud</td><td>🗄️ PostgreSQL</td><td><span class="chip cm">5432</span></td><td><span class="chip cn">DBSQL</span></td><td>Base « nextcloud » (compte dédié)</td></tr>
+        <tr><td>☁️ Nextcloud</td><td>⚡ Redis</td><td><span class="chip cm">6379</span></td><td><span class="chip cn">DBSQL</span></td><td>Cache et sessions</td></tr>
+        <tr><td>📝 SiYuan</td><td>🖥️ TrueNAS (via /mnt/nas/backup-siyuan)</td><td><span class="chip cg">NFS 2049</span></td><td><span class="chip cm">LANlab</span></td><td>Sauvegarde des notes → dossier /mnt/nas/backups → pool_BACK_UP</td></tr>
+        <tr><td>☁️ Nextcloud</td><td>🖥️ TrueNAS (via /mnt/nas)</td><td><span class="chip cg">NFS 2049</span></td><td><span class="chip cm">LANlab</span></td><td>Photos, vidéos, documents stockés sur TrueNAS (export limité à 10.10.1.1)</td></tr>
+        <tr><td>🗄️ PostgreSQL</td><td>💾 Sauvegardes</td><td><span class="chip cg">NFS 2049</span></td><td><span class="chip cm">LANlab</span></td><td>Dumps réguliers des 2 bases (sans eux, les fichiers Nextcloud sont inutilisables)</td></tr>
+        <tr><td>🪟 VM Windows 10</td><td>🛡️ AdGuard Home</td><td><span class="chip cy">53</span><span class="chip cy">67/UDP</span></td><td><span class="chip ch">host</span></td><td>DNS + DHCP du client de test</td></tr>
+        <tr><td>🔒 Clients VPN</td><td>🛡️ AdGuard Home</td><td><span class="chip cy">53</span></td><td><span class="chip ch">host</span></td><td>DNS (et filtrage des pubs) aussi en VPN</td></tr>
+        <tr><td>🛡️ AdGuard Home</td><td>🔀 NPM</td><td><span class="chip cm">DNS</span></td><td><span class="chip ch">host</span></td><td>Réécriture DNS : *.mondomaine.fr → 10.10.1.1 (accès local direct)</td></tr>
+        <tr><td>🛡️ AdGuard Home</td><td>🌍 DNS publics</td><td><span class="chip cy">53</span><span class="chip cy">853</span></td><td><span class="chip cm">via SNAT</span></td><td>Résolution des noms qu'il ne connaît pas</td></tr>
+        <tr><td>🪟 VM Windows 10</td><td>🖥️ TrueNAS</td><td><span class="chip cg">443 UI</span></td><td><span class="chip cm">LANlab</span></td><td>Interface d'administration du NAS</td></tr>
+      </tbody>
+    </table></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note-card warn"><b>⚠️ Conflit DHCP à trancher</b>La plage SDN Proxmox (<b>10.10.1.225–.253</b>) et le DHCP d'AdGuard Home cohabiteraient sur le même subnet. N'active qu'un seul serveur DHCP sur LANlab : soit tu laisses Proxmox gérer les adresses dynamiques et tu désactives le DHCP d'AdGuard, soit l'inverse.</div>
+    <div class="note-card info"><b>🌐 « Internet » simulé</b>Tout passe par la passerelle <b>10.10.1.254</b> en SNAT. Les ports 80/443/51820 ne sont pas réellement ouverts vers ton LAN physique : c'est tout l'intérêt du lab isolé. Pour simuler un client « externe », teste depuis l'hôte Proxmox ou une VM hors LANlab.</div>
+    <div class="note-card"><b>🛡️ AdGuard en mode « host »</b>Il utilise directement la pile réseau de la VM Debian (obligatoire pour le DHCP). Son interface web passe sur <b>:3000</b> car NPM occupe déjà le port 80. Le port 53 n'est jamais redirigé vers l'extérieur.</div>
+    <div class="note-card ok"><b>✅ Principes conservés</b>MFA obligatoire (Authentik), comptes DB dédiés par application, export NFS limité à <b>10.10.1.1</b>, sauvegardes complètes (dumps SQL + fichiers SiYuan) vers <b>pool_BACK_UP</b>, administration (Portainer, NPM:81, AdGuard:3000) réservée au LANlab + VPN.</div>
+  </div>
+
+    <aside class="legendbox folded" id="legendPanel">
+  <div class="legend-head" title="Glisser pour déplacer"><b>⠿ Légende</b><button class="legend-fold" id="legendFold" title="Réduire la légende">−</button></div>
+  <div class="legend">
+    <span class="grp">Zones (cadres)</span>
+    <span style="color:#f97316"><i class="wall" style="border-color:#f97316;background:rgba(249,115,22,.16)"></i>Hôte Proxmox (matériel isolé)</span>
+    <span style="color:#94a3b8"><i class="wall" style="border-color:#94a3b8;border-style:dashed;background:none"></i>VNet LANlab · SDN zones1</span>
+    <span style="color:var(--cyan)"><i class="wall" style="border-color:var(--cyan);background:none"></i>VM Debian · Docker</span>
+    <span style="color:var(--green)"><i class="wall" style="border-color:var(--green);background:rgba(16,185,129,.16)"></i>VM TrueNAS</span>
+    <span class="grp">Flux (traits)</span>
+    <span style="color:var(--cyan)"><i class="sw" style="border-color:var(--cyan)"></i>Web (HTTP / HTTPS)</span>
+    <span style="color:var(--amber)"><i class="sw dash" style="border-color:var(--amber)"></i>VPN WireGuard</span>
+    <span style="color:var(--fuchsia)"><i class="sw dash" style="border-color:var(--fuchsia)"></i>Connexion unique (SSO)</span>
+    <span style="color:var(--violet)"><i class="sw" style="border-color:var(--violet)"></i>Bases de données (SQL · cache · dumps)</span>
+    <span style="color:#f472b6"><i class="sw" style="border-color:#f472b6"></i>Sauvegardes vers TrueNAS (pool_BACK_UP)</span>
+    <span style="color:var(--green)"><i class="sw" style="border-color:var(--green)"></i>Fichiers (NFS)</span>
+    <span style="color:var(--red)"><i class="sw" style="border-color:var(--red)"></i>DNS / DHCP</span>
+    <span style="color:var(--slate)"><i class="sw" style="border-color:var(--slate)"></i>Accès direct / réplication</span>
+    <span class="grp">Badges</span>
+    <span style="color:var(--green)"><b class="bdg" style="border-color:var(--green)">PUBLIC</b>joignable depuis « Internet » simulé</span>
+    <span style="color:var(--amber)"><b class="bdg" style="border-color:var(--amber)">ADMIN</b>accès direct par IP, LANlab + VPN seulement</span>
+    <span style="color:var(--amber)"><i class="wall"></i>Barres ambre : passerelle SNAT puis pare-feu</span>
+  </div>
+  <div class="legend2">
+    <p><span class="o">Ports orange</span> = ouverts sur la VM Debian</p>
+    <p><span class="g">Ports gris</span> = internes à Docker, jamais publiés</p>
+    <p>Flèche = de l'appelant vers le répondant</p>
+    <p>Boîtes grises = neutres (Internet simulé, DNS publics, VM Windows, Redis, pool_BACK_UP)</p>
+    <p>Portainer en bleu ciel</p>
+    <p>Puces : proxy cyan · DBSQL violet · host rouge · LANlab/NFS vert · SSO fuchsia</p>
+  </div>
+    </aside>
+    <button class="legend-fab show" id="legendFab" title="Afficher la légende">🧭 Légende</button>
+
+</div>
+<script>
+(function(){
+  var p = document.getElementById('legendPanel');
+  var f = document.getElementById('legendFab');
+  var fold = document.getElementById('legendFold');
+  var vw = window.innerWidth, vh = window.innerHeight;
+
+  function clampX(x, w){ return Math.min(Math.max(x, 4), Math.max(4, vw - w - 4)); }
+  function clampY(y, h){ return Math.min(Math.max(y, 4), Math.max(4, vh - h - 4)); }
+  function place(el, x, y, w, h){
+    el.style.left = clampX(x, w || el.offsetWidth || 256) + 'px';
+    el.style.top = clampY(y, h || el.offsetHeight || 48) + 'px';
+    el.style.transform = 'none';
+  }
+  function capture(el, e){ if (el.setPointerCapture) { try { el.setPointerCapture(e.pointerId); } catch(err){} } }
+
+  fold.addEventListener('click', function(){
+    var r = p.getBoundingClientRect();
+    place(f, r.left, r.top, 140, 48);
+    p.classList.add('folded');
+    f.classList.add('show');
+  });
+
+  var isFixed = getComputedStyle(p).position === 'fixed';
+  window.addEventListener('resize', function(){
+    vw = window.innerWidth; vh = window.innerHeight;
+    isFixed = getComputedStyle(p).position === 'fixed';
+    if (isFixed && !p.classList.contains('folded')) place(p, p.getBoundingClientRect().left, p.getBoundingClientRect().top);
+    if (f.classList.contains('show')) place(f, f.getBoundingClientRect().left, f.getBoundingClientRect().top, 140, 48);
+  }, { passive:true });
+
+  var d = false, sx = 0, sy = 0, ox = 0, oy = 0, pw = 0, ph = 0;
+  p.addEventListener('pointerdown', function(e){
+    if (e.target === fold || !isFixed) return;
+    d = true;
+    capture(p, e);
+    var r = p.getBoundingClientRect();
+    pw = p.offsetWidth; ph = p.offsetHeight;
+    ox = r.left; oy = r.top;
+    p.style.left = ox + 'px'; p.style.top = oy + 'px'; p.style.transform = 'none';
+    sx = e.clientX; sy = e.clientY;
+    p.classList.add('dragging');
+    e.preventDefault();
+  });
+  p.addEventListener('pointermove', function(e){
+    if (!d) return;
+    p.style.left = clampX(ox + e.clientX - sx, pw) + 'px';
+    p.style.top = clampY(oy + e.clientY - sy, ph) + 'px';
+  }, { passive:true });
+  function dEnd(){ if (!d) return; d = false; p.classList.remove('dragging'); }
+  p.addEventListener('pointerup', dEnd, { passive:true });
+  p.addEventListener('pointercancel', dEnd, { passive:true });
+
+  var fd = false, fmoved = false, fsx = 0, fsy = 0, fox = 0, foy = 0, fw = 0, fh = 0;
+  f.addEventListener('pointerdown', function(e){
+    fd = true; fmoved = false;
+    capture(f, e);
+    var r = f.getBoundingClientRect();
+    fw = f.offsetWidth; fh = f.offsetHeight;
+    fox = r.left; foy = r.top;
+    f.style.left = fox + 'px'; f.style.top = foy + 'px'; f.style.transform = 'none';
+    fsx = e.clientX; fsy = e.clientY;
+    e.preventDefault();
+  });
+  f.addEventListener('pointermove', function(e){
+    if (!fd) return;
+    var dx = e.clientX - fsx, dy = e.clientY - fsy;
+    if (!fmoved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+    fmoved = true;
+    f.classList.add('dragging');
+    f.style.left = clampX(fox + dx, fw) + 'px';
+    f.style.top = clampY(foy + dy, fh) + 'px';
+  }, { passive:true });
+  f.addEventListener('pointerup', function(){
+    if (!fd) return;
+    fd = false;
+    f.classList.remove('dragging');
+    if (!fmoved) {
+      var r = f.getBoundingClientRect();
+      place(p, r.left, r.top, 344, 480);
+      p.classList.remove('folded');
+      f.classList.remove('show');
+    }
+  }, { passive:true });
+  f.addEventListener('pointercancel', function(){ fd = false; f.classList.remove('dragging'); }, { passive:true });
+})();
+</script>
+</body>
+</html>
